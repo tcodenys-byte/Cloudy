@@ -11,7 +11,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { submodules: recursive }
       - name: Dependencies
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libdbus-1-dev ninja-build
@@ -25,7 +25,7 @@ jobs:
   windows:
     runs-on: ubuntu-22.04   # cross-compiled with MinGW-w64 (statically linked, no runtime DLLs needed)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { submodules: recursive }
       - name: Dependencies
         run: sudo apt-get update && sudo apt-get install -y mingw-w64 ninja-build
@@ -37,9 +37,9 @@ jobs:
         with: { name: Cloudy-windows-x64, path: build/bin/ }
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { submodules: recursive }
       - name: Build (universal arm64 + x86_64)
         run: |
