@@ -17,6 +17,8 @@ enum ParamId : uint32_t {
     // plugin extras (MIDI / VCA / internal LFOs)
     pKeyTrack, pBendRange, pVcaMode, pAttack, pDecay, pSustain, pRelease,
     pLfo1Rate, pLfo1Shape, pLfo2Rate, pLfo2Shape, pOutMode,
+    // added in 1.1 (appended so saved projects keep their parameter indices)
+    pOctShift, pChordYMode,
     kNumParams
 };
 
@@ -52,6 +54,7 @@ static const char* const kSyncSrcNames[] = { "Unpatched", "Sidechain R", "MIDI N
 static const char* const kVcaNames[] = { "Drone (no VCA)", "Gate", "Envelope" };
 static const char* const kLfoShapeNames[] = { "Sine", "Triangle", "Saw", "Square", "S&H" };
 static const char* const kOutModeNames[] = { "OUT1 L / OUT2 R", "Mono OUT1", "Mono OUT2", "Mono Mix" };
+static const char* const kChordYNames[] = { "Z1", "Spread", "Chord 2", "GridXY" };
 static const char* const kOffOn[] = { "Off", "On" };
 
 static const ParamSpec kParams[kNumParams] = {
@@ -103,6 +106,8 @@ static const ParamSpec kParams[kNumParams] = {
     { "LFO 2 Rate",    "lfo2rate",  0.01f, 40.f, 0.07f, tLog,    "Hz", nullptr },
     { "LFO 2 Shape",   "lfo2shape",  0.f,  4.f,  0.f,   tChoice, "", kLfoShapeNames },
     { "Output",        "outmode",    0.f,  3.f,  0.f,   tChoice, "", kOutModeNames },
+    { "Octave Shift",  "octshift",  -3.f,  3.f,  0.f,   tFloat,  "oct", nullptr },
+    { "Chord Y Mode",  "chordy",     0.f,  3.f,  0.f,   tChoice, "", kChordYNames },
 };
 
 inline int choiceCount(uint32_t p) { return (int)(kParams[p].max - kParams[p].min) + 1; }

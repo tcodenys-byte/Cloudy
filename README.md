@@ -28,8 +28,8 @@ It follows the module's published specs and ships with the module's three factor
 | Morph | morph along row | morph along column | scan whole bank | XY wave | Z wave |
 | Morph+Phs | row | column | phase shift 0–360° | XY wave | XY wave, phase-shifted |
 | Morph+WFld | row | column | fold amount | folded XY | dry XY |
-| Morph+Chord ¹ | row | column | chord select | chord of XY waves | root |
-| Morph+Blend ¹ | wave A (bank pos) | wave B | blend A↔B | A→B | B→A |
+| Morph+Chord | chord (64-chord table) | per **Chord Y Mode**: Z1 = Z-morph of OUT2 · Spread = widen chord offsets · Chord 2 = separate chord for OUT2 · GridXY = 8×8 chord grid row (X = column) | morph OUT1 (whole bank) | cloud of up to 4 oscillators on the chord | same, with OUT2's Z1 morph / chord 2 |
+| Morph+Blend | mix wave 1 ↔ wave 2 | Z-morph of wave 1 | Z-morph of wave 2 | wave 1 | mix of wave 1 + wave 2 (wave 2 can be shifted ±3 oct with **Octave Shift**) |
 | Cloud (2/4/8 VCOs) | spread | chaos amount | chaos bandwidth | cloud of Wave 1 | cloud of Wave 2 |
 | Morph Cloud | spread | chaos (amount + BW) | morph whole bank | cloud of Wave 1 | cloud of Wave 2 |
 | 2op FM | index 0–314 % | ratio 1/8…8 (quantised) | morph | FM output | carrier |
@@ -42,8 +42,9 @@ Pitch controls the noise filter cutoff in Noise mode (10 Hz–10.3 kHz) and the 
 **Glitch** (Off/1/2/3) switches morphing off for PPG-style stepped wave selection:
 1 = clean switching at cycle start, 2 = immediate switching plus 8-bit (E350-era) samples, 3 = 2 plus random wave-jumps.
 
-¹ Morph+Chord and Morph+Blend were added in firmware V1.6. Their exact mappings are only in the V1.6 release
-notes inside the firmware zip, which I couldn't access, so these two follow the table above as a best interpretation.
+Morph+Chord and Morph+Blend follow Synthtech's V1.6 release notes. Two details aren't published and are my
+choices: the contents of the 64-chord table (22 chord qualities × root/inv1/inv2/open voicings, see
+`src/ChordTable.hpp`) and the Spread range (chord intervals scaled ×1 to ×3).
 
 ## About the firmware
 

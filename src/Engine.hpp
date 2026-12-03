@@ -4,6 +4,7 @@
 #include "Params.hpp"
 #include "Wavetables.hpp"
 #include "RomBanks.h"
+#include "ChordTable.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -283,25 +284,42 @@ public:
             break;
         }
         case mMorphChord: {
-            static const int8_t chords[8][4] = { {0,12,-1,-1}, {0,7,12,-1}, {0,4,7,-1}, {0,3,7,-1},
-                                                 {0,5,7,-1}, {0,4,7,11}, {0,3,7,10}, {0,4,7,10} };
-            const int c = std::min(7, (int)(Z * 8.f));
-            float sum = 0.f; int nv = 0;
-            for (int v = 0; v < 4; ++v) {
-                if (chords[c][v] < 0) break;
-                const bool w = (v == 0) ? wrapped : advance(chordPh_[v], inc * std::exp2(chords[c][v] / 12.0));
-                sum += readXY(B, X, Y, v == 0 ? ph1_ : chordPh_[v], latch_[v == 0 ? 0 : 2], w);
-                ++nv;
+            // Synthtech V1.6 notes: a cloud of up to 4 oscillators tuned to a chord picked by X from a
+            // 64-chord table; Z morphs OUT1. Y depends on Chord Y Mode: Z1 (separate Z-morph for OUT2),
+            // Spread (widens the chord offsets), Chord 2 (separate chord for OUT2), GridXY (8x8 chord index).
+            const ChordTable& T = ChordTable::get();
+            const int ymode = (int)param_[pChordYMode];
+            int c1 = std::min(T.count - 1, (int)(X * T.count)), c2 = c1;
+            if (ymode == 2) c2 = std::min(T.count - 1, (int)(Y * T.count));
+            if (ymode == 3) c1 = c2 = std::min(T.count - 1, std::min(7, (int)(Y * 8.f)) * 8 + std::min(7, (int)(X * 8.f)));
+            const float spread = (ymode == 1) ? 1.f + 2.f * Y : 1.f;
+            const float z2 = (ymode == 0) ? Y : Z;
+            const Chord& A = T.c[c1];
+            float s1 = 0.f, s2 = 0.f;
+            for (int v = 0; v < A.n; ++v) {
+                const bool w = advance(chordPh_[v], inc * std::exp2(A.note[v] * spread / 12.0));
+                s1 += readZ(B, Z, chordPh_[v], cloudLatch_[v], w);
+                if (ymode != 2) s2 += readZ(B, z2, chordPh_[v], cloudLatch_[4 + v], w);
             }
-            o1 = sum / (float)nv;
-            o2 = readXY(B, X, Y, ph1_, latch_[0], false);
+            const Chord& C2 = T.c[c2];
+            if (ymode == 2)
+                for (int v = 0; v < C2.n; ++v) {
+                    const bool w = advance(chordPh2_[v], inc * std::exp2(C2.note[v] / 12.0));
+                    s2 += readZ(B, z2, chordPh2_[v], cloudLatch_[4 + v], w);
+                }
+            o1 = softKnee(s1 * 2.f / (float)(A.n + 1));
+            o2 = softKnee(s2 * 2.f / (float)((ymode == 2 ? C2.n : A.n) + 1));
             break;
         }
         case mMorphBlend: {
-            const float a = readZ(B, X, ph1_, latch_[0], wrapped);
-            const float b = readZ(B, Y, ph1_, latch_[1], wrapped);
-            o1 = a + (b - a) * Z;
-            o2 = b + (a - b) * Z;
+            // Synthtech V1.6 notes: X = mix, Y = Z-morph of wave 1, Z = Z-morph of wave 2.
+            // OUT1 = wave 1, OUT2 = mix of wave 1 and wave 2. Octave Shift (+-3, quantized) offsets wave 2.
+            const double oct = std::round(param_[pOctShift]);
+            const bool w2 = (oct == 0.0) ? wrapped : advance(ph2_, inc * std::exp2(oct));
+            const float a = readZ(B, Y, ph1_, latch_[0], wrapped);
+            const float b = readZ(B, Z, oct == 0.0 ? ph1_ : ph2_, latch_[1], w2);
+            o1 = a;
+            o2 = a + (b - a) * X;
             break;
         }
         case mCloud:
@@ -455,15 +473,15 @@ private:
         double minPh;
         if ((mode == mCloud || mode == mDetune || mode == mFM2op || mode == mMorphCloud) && sel > 0) minPh = stdMin_[sel - 1] / 256.0;
         else {
-            if (mode == mMorph || mode == mMorphPhs || mode == mMorphWfld || mode == mMorphChord)
+            if (mode == mMorph || mode == mMorphPhs || mode == mMorphWfld)
                 t = (int)std::lround(Y * 7.f) * 8 + (int)std::lround(X * 7.f);
             else if (mode == mCloud) t = (int)param_[pWaveNum];
-            else if (mode == mMorphBlend) t = (int)std::lround(X * 63.f);
+            else if (mode == mMorphBlend) t = (int)std::lround(Y * 63.f);
             else t = (int)std::lround(Z * 63.f);
             minPh = B.minIdx[t < 0 ? 0 : (t > 63 ? 63 : t)] / 256.0;
         }
         ph1_ = ph2_ = modPh_ = minPh;
-        for (int i = 1; i < 4; ++i) chordPh_[i] = minPh;
+        for (int i = 0; i < 4; ++i) chordPh_[i] = chordPh2_[i] = minPh;
         for (int i = 0; i < 8; ++i) cloudPh_[i] = minPh;
         samplePos_ = 0.0; samplePlaying_ = true;
     }
@@ -536,7 +554,7 @@ private:
     Rng rng_;
     NoiseGen noise_[2];
 
-    double ph1_ = 0, ph2_ = 0, modPh_ = 0, fmPh_ = 0, chordPh_[4] = {0, 0, 0, 0};
+    double ph1_ = 0, ph2_ = 0, modPh_ = 0, fmPh_ = 0, chordPh_[4] = {0, 0, 0, 0}, chordPh2_[4] = {0, 0, 0, 0};
     double cloudPh_[8]; float chaos_[8], chaosT_[8];
     Latch latch_[4], cloudLatch_[8];
     double samplePos_ = 0; bool samplePlaying_ = true;

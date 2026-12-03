@@ -3,6 +3,7 @@
 #include "DistrhoUI.hpp"
 #include "Shared.hpp"
 #include "RomBanks.h"
+#include "ChordTable.hpp"
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -34,8 +35,8 @@ static const ModeHelp kHelp[kNumModes] = {
     { "X morph (row)", "Y morph (column)", "Z morph (whole bank)", "XY wave", "Z wave" },
     { "X morph (row)", "Y morph (column)", "Z phase 0-360 deg", "XY wave", "XY wave, phase shifted" },
     { "X morph (row)", "Y morph (column)", "Z fold amount", "XY wave, folded", "XY wave, dry" },
-    { "X morph (row)", "Y morph (column)", "Z chord select", "Chord of XY waves", "Root XY wave" },
-    { "X wave A (bank pos)", "Y wave B (bank pos)", "Z blend A <-> B", "Blend A->B", "Blend B->A" },
+    { "X chord", "Y (Chord Y Mode)", "Z morph OUT1 (whole bank)", "Chord cloud", "Chord cloud" },
+    { "X mix wave 1 <-> wave 2", "Y Z-morph of wave 1", "Z Z-morph of wave 2", "Wave 1", "Mix of wave 1 + wave 2" },
     { "X spread", "Y chaos amount", "Z chaos bandwidth", "Cloud of Wave 1", "Cloud of Wave 2" },
     { "X spread", "Y chaos (amt + BW)", "Z morph (whole bank)", "Cloud of Wave 1", "Cloud of Wave 2" },
     { "X FM index 0-314%", "Y ratio 1/8 - 8", "Z morph (Morph waves)", "FM output", "Carrier wave" },
@@ -43,7 +44,6 @@ static const ModeHelp kHelp[kNumModes] = {
     { "X detune / interval", "Y -", "Z morph (Morph waves)", "Wave 1", "Wave 2, detuned" },
     { "X start 1", "Y start 2", "Z length 0-100%", "Sample from start 1", "Sample from start 2" },
 };
-static const char* const kChordNames[8] = { "Octave", "5th + Oct", "Major", "Minor", "Sus4", "Maj7", "Min7", "Dom7" };
 static const char* const kNoiseNames[8] = { "White", "Pink", "Clocked", "Crackle", "Filt White", "Filt Pink", "Filt Clocked", "Filt Crackle" };
 static const char* const kFmRatioY[15] = { "1/8","1/7","1/6","1/5","1/4","1/3","1/2","1","2","3","4","5","6","7","8" };
 
@@ -228,6 +228,7 @@ protected:
         if (s.type == tChoice) return s.choices[(int)std::lround(v)];
         if (param == pWaveNum) { const int t = (int)v; std::snprintf(buf, sizeof buf, "%d (r%d c%d)", t, t / 8, t % 8); return buf; }
         if (param == pQuantOffset) { std::snprintf(buf, sizeof buf, "%+d ct", (int)std::lround(v)); return buf; }
+        if (param == pOctShift) { std::snprintf(buf, sizeof buf, "%+d oct", (int)std::lround(v)); return buf; }
         if (param == pBendRange) { std::snprintf(buf, sizeof buf, "%d st", (int)std::lround(v)); return buf; }
         if (param == pSustain) { std::snprintf(buf, sizeof buf, "%d %%", (int)std::lround(v * 100)); return buf; }
         if (s.type == tLog && !std::strcmp(s.unit, "s")) { if (v < 1.f) std::snprintf(buf, sizeof buf, "%d ms", (int)std::lround(v * 1000)); else std::snprintf(buf, sizeof buf, "%.2f s", v); return buf; }
@@ -268,10 +269,20 @@ protected:
         float ty = py + ph + 14;
         fontSize(12); textAlign(ALIGN_LEFT | ALIGN_TOP);
         std::string extra;
-        if (mode == mMorphChord) extra = std::string("  [") + kChordNames[std::min(7, (int)(values_[pZ] * 8))] + "]";
         if (mode == mFM2op) extra = std::string("  [") + kFmRatioY[std::min(14, (int)(values_[pY] * 15))] + "]";
-        const std::string lines[5] = { hp.x, hp.y, std::string(hp.z) + (mode == mMorphChord ? extra : ""),
-                                       std::string("OUT1: ") + hp.o1, std::string("OUT2: ") + hp.o2 };
+        std::string lines[5] = { hp.x, hp.y, hp.z, std::string("OUT1: ") + hp.o1, std::string("OUT2: ") + hp.o2 };
+        if (mode == mMorphChord) {
+            const ChordTable& T = ChordTable::get();
+            const int ym = (int)values_[pChordYMode];
+            const float X = values_[pX], Y = values_[pY];
+            int c1 = std::min(T.count - 1, (int)(X * T.count)), c2 = c1;
+            if (ym == 2) c2 = std::min(T.count - 1, (int)(Y * T.count));
+            if (ym == 3) c1 = c2 = std::min(T.count - 1, std::min(7, (int)(Y * 8)) * 8 + std::min(7, (int)(X * 8)));
+            static const char* const yh[4] = { "Y Z-morph of OUT2", "Y chord spread", "Y chord 2 (OUT2)", "Y chord grid row" };
+            lines[0] = std::string(ym == 3 ? "X chord grid column" : "X chord") + "  [" + T.c[c1].name + "]";
+            lines[1] = std::string(yh[ym]) + (ym == 2 ? std::string("  [") + T.c[c2].name + "]" : "");
+            if (ym == 1) { char b[32]; std::snprintf(b, sizeof b, "  [x%.2f]", 1.f + 2.f * Y); lines[1] += b; }
+        }
         for (int i = 0; i < 5; ++i) {
             std::string s = lines[i];
             if (i == 1 && mode == mFM2op) s += extra;
@@ -432,7 +443,7 @@ protected:
         for (const Row& r : rows_) {
             if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
                 if (r.param >= 1000) { stepUi(r.param, dir); return true; }
-                if (kParams[r.param].type == tChoice || r.param == pWaveNum || r.param == pBendRange || r.param == pQuantOffset) stepParam(r.param, dir);
+                if (kParams[r.param].type == tChoice || r.param == pWaveNum || r.param == pBendRange || r.param == pQuantOffset || r.param == pOctShift) stepParam(r.param, dir);
                 else setParam(r.param, fromNorm(r.param, std::fmin(1.f, std::fmax(0.f, toNorm(r.param, values_[r.param]) + dir * 0.01f))));
                 return true;
             }
@@ -453,7 +464,7 @@ private:
     float fromNorm(uint32_t p, float n) const {
         const ParamSpec& s = kParams[p];
         float v = (s.type == tLog) ? s.min * std::pow(s.max / s.min, n) : s.min + n * (s.max - s.min);
-        if (s.type == tChoice || p == pWaveNum || p == pBendRange || p == pQuantOffset) v = std::round(v);
+        if (s.type == tChoice || p == pWaveNum || p == pBendRange || p == pQuantOffset || p == pOctShift) v = std::round(v);
         return v;
     }
     void setParamValueOnly(uint32_t p, float v) {
@@ -497,6 +508,8 @@ private:
             case mNoise: break;
             case mDetune: add(pDetuneType); add(pWave1); add(pWave2); add(pPhsInterp); add(pGlitch); break;
             case mSampler: add(pLoop); add(pPhsInterp); break;
+            case mMorphChord: add(pChordYMode); add(pPhsInterp); add(pGlitch); break;
+            case mMorphBlend: add(pOctShift); add(pPhsInterp); add(pGlitch); break;
             default: add(pPhsInterp); add(pGlitch); break;
             }
             if (mode != mNoise) add(pRange);
@@ -554,8 +567,8 @@ private:
             case mMorph: a = xy(B, X, Y, ph); b = zz(B, Z, ph); break;
             case mMorphPhs: a = xy(B, X, Y, ph); b = xy(B, X, Y, ph + Z); break;
             case mMorphWfld: { b = xy(B, X, Y, ph); float v = (b * (1 + Z * Z * 9) + 1) * 0.25f; v -= std::floor(v); a = 1 - std::fabs(v * 4 - 2); break; }
-            case mMorphChord: a = b = xy(B, X, Y, ph); break;
-            case mMorphBlend: { const float A = zz(B, X, ph), Bv = zz(B, Y, ph); a = A + (Bv - A) * Z; b = Bv + (A - Bv) * Z; break; }
+            case mMorphChord: a = zz(B, Z, ph); b = zz(B, values_[pChordYMode] < 0.5f ? Y : Z, ph); break;
+            case mMorphBlend: { const float A = zz(B, Y, ph), Bv = zz(B, Z, ph * std::exp2(std::round(values_[pOctShift]))); a = A; b = A + (Bv - A) * X; break; }
             case mCloud: { const int t = (int)values_[pWaveNum]; a = s1 > 0 ? tbl(std_[s1 - 1], ph) : tbl(B.w[t], ph); b = s2 > 0 ? tbl(std_[s2 - 1], ph) : tbl(B.w[t], ph); break; }
             case mMorphCloud: case mDetune: a = sel(s1, B, Z, ph); b = sel(s2, B, Z, ph); break;
             case mFM2op: {

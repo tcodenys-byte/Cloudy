@@ -45,7 +45,7 @@ protected:
         p.ranges.min = s.min; p.ranges.max = s.max; p.ranges.def = s.def;
         p.hints = kParameterIsAutomatable;
         if (s.type == tLog) p.hints |= kParameterIsLogarithmic;
-        if (s.type == tChoice || index == pWaveNum) p.hints |= kParameterIsInteger;
+        if (s.type == tChoice || index == pWaveNum || index == pOctShift) p.hints |= kParameterIsInteger;
         if (s.type == tChoice) {
             const int n = choiceCount(index);
             ParameterEnumerationValue* ev = new ParameterEnumerationValue[n];
