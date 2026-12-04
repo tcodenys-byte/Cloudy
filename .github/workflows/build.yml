@@ -37,7 +37,7 @@ jobs:
         with: { name: Cloudy-windows-x64, path: build/bin/ }
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # arm64 runners were capacity-limited; still builds universal
     steps:
       - uses: actions/checkout@v5
         with: { submodules: recursive }
